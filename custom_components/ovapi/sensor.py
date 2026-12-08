@@ -246,7 +246,7 @@ class OvApiSensor(Entity):
                 target_departure_time = datetime.strptime(stop['TargetDepartureTime'], "%Y-%m-%dT%H:%M:%S")
                 expected_arrival_time = datetime.strptime(stop['ExpectedDepartureTime'], "%Y-%m-%dT%H:%M:%S")
                 calculate_delay = expected_arrival_time - target_departure_time
-                delay = round(calculate_delay.seconds / 60)
+                delay = max(0, round(calculate_delay.total_seconds() / 60))
 
                 stops_item = {
                     "destination": stop['DestinationName50'],
