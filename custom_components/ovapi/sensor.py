@@ -93,6 +93,12 @@ def setup_platform(hass, config, add_entities, discovery_info=None):
     add_entities(sensors, True)
 
 
+def format_delay(delay, separator=""):
+    """Format a delay in minutes as ' +5m' (late) or ' -1m' (early)."""
+    sign = "+" if delay > 0 else "-"
+    return " " + sign + separator + str(abs(delay)) + "m"
+
+
 class OvApiSensor(Entity):
     def __init__(self, ov_api, name, stop_code, timing_point_code, route_code, line_filter, counter):
         self._json_data = ov_api
@@ -246,7 +252,7 @@ class OvApiSensor(Entity):
                 target_departure_time = datetime.strptime(stop['TargetDepartureTime'], "%Y-%m-%dT%H:%M:%S")
                 expected_arrival_time = datetime.strptime(stop['ExpectedDepartureTime'], "%Y-%m-%dT%H:%M:%S")
                 calculate_delay = expected_arrival_time - target_departure_time
-                delay = max(0, round(calculate_delay.total_seconds() / 60))
+                delay = round(calculate_delay.total_seconds() / 60)
 
                 stops_item = {
                     "destination": stop['DestinationName50'],
@@ -302,7 +308,7 @@ class OvApiSensor(Entity):
                                 departure_list.append(next_stops_list[counter]["TargetDepartureTime"].strftime('%H:%M'))
                             else:
                                 departure_list.append(next_stops_list[counter]["TargetDepartureTime"].strftime('%H:%M') +
-                                                      " + " + str(next_stops_list[counter]["Delay"]) + "m")
+                                                      format_delay(next_stops_list[counter]["Delay"], " "))
                     self._departures = departure_list
 
                     if stops_list[self._sensor_number]["Delay"] == 0:
@@ -313,7 +319,7 @@ class OvApiSensor(Entity):
                     if stops_list[self._sensor_number]["Delay"] == 0:
                         self._state = self._departure
                     else:
-                        self._state = self._departure + ' +' + str(self._delay) + 'm'
+                        self._state = self._departure + format_delay(stops_list[self._sensor_number]["Delay"])
 
         if self._transport_type == "Tram":
             self._icon = 'mdi:train'
