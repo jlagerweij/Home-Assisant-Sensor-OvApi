@@ -8,15 +8,17 @@ This is a sensor for Home Assistant, and it will retrieve departure information 
 
 <details>
 
-<summary>Install using HACS</summary>
+<summary>Install using the Home Assistant Marketplace (formerly HACS)</summary>
 
-- Go to HACS in Home Assistant.
-- Click on the three dots in the top right corner and click on 'Custom repositories'.
+Home Assistant 2026.11 and newer ship HACS as the built-in Marketplace. On older versions the same steps apply in HACS.
+
+- Go to Settings > Marketplace in Home Assistant (or HACS on older versions).
+- Open the menu and choose 'Custom repositories'. Adding a custom repository requires a connected GitHub account.
 - Add the following repository:
   - Repository: https://github.com/jlagerweij/Home-Assisant-Sensor-OvApi
   - Type: Integration
-- Close the popup.
-- Search for 'OVapi' in HACS and click on 'Download'.
+- Search for 'OvApi' and click on 'Download'.
+- Restart Home Assistant and add the configuration to configuration.yaml, see the parameter descriptions below and refer to the examples.
 
 </details>
 
