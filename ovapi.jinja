@@ -5,7 +5,15 @@
     {%- set delay = attrs['delay'] | int(0) -%}
     {%- set delay_text = ("+" if delay > 0 else "-") ~ (delay | abs) ~ "m" if delay != 0 and ' ' not in sensor.state else "" -%}
     {%- set status = (attrs.get('trip_stop_status', '')) | lower -%}
-    {%- set status_marker = ' ❗' if status == 'cancel' else (' ❓' if status == 'unknown' else status) -%}
+    {%- if status in ['', 'driving', 'planned'] -%}
+      {%- set status_marker = '' -%}
+    {%- elif status == 'cancel' -%}
+      {%- set status_marker = ' ❗' -%}
+    {%- elif status == 'unknown' -%}
+      {%- set status_marker = ' ❓' -%}
+    {%- else -%}
+      {%- set status_marker = ' ' ~ status -%}
+    {%- endif -%}
     <tr>
       <td>{{ attrs.line_name }}</td>
       <td>
