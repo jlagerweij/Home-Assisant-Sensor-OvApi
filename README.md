@@ -202,6 +202,28 @@ elements:
 
 </details>
 
+<details>
+
+<summary>Departure table template (Markdown card):</summary>
+
+### Departure table template
+[ovapi.jinja](./ovapi.jinja) contains a `journey_card` macro that renders a table with the line and departure time of a sensor and its future sensors (up to 5). Delays are shown next to the time, and each row links to the journey on drgl.nl.
+
+- Copy `ovapi.jinja` to `/config/custom_templates/` (create the folder if it does not exist). Home Assistant only loads files ending in `.jinja` from this folder.
+- Run the action `homeassistant.reload_custom_templates` from Developer Tools > Actions. This loads the file without restarting Home Assistant; run it again after every change to the file.
+- Use the macro in a Markdown card, passing the sensor name without the `sensor.` prefix:
+
+```yaml
+type: markdown
+content: |-
+  {% from 'ovapi.jinja' import journey_card %}
+  {{ journey_card('tram_6') }}
+```
+
+The journey link uses the `provider` attribute of the sensor. To use a different provider code in the link, pass it as second argument: `{{ journey_card('tram_6', 'HTM') }}`.
+
+</details>
+
 ### Note and credits
 - [Petro](https://community.home-assistant.io/u/petro/summary) - For extensive help at coding the sensor templates.
 - [Robban](https://github.com/Kane610) - A lot of basic help with the Python code.
