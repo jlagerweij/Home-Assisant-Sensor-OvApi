@@ -1,9 +1,11 @@
 {
-    "domain": "ovapi",
-    "name": "Sensor OvApi",
-    "documentation": "https://github.com/jlagerweij/Home-Assisant-Sensor-OvApi",
-    "dependencies": [],
-    "codeowners": [],
-    "requirements": [],
-    "version": "1.5.5"
-  }
+  "domain": "ovapi",
+  "name": "Sensor OvApi",
+  "codeowners": ["@jlagerweij"],
+  "dependencies": [],
+  "documentation": "https://github.com/jlagerweij/Home-Assisant-Sensor-OvApi",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/jlagerweij/Home-Assisant-Sensor-OvApi/issues",
+  "requirements": [],
+  "version": "1.5.5"
+}
