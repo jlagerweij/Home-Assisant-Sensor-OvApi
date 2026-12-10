@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import logging
 import operator
 import json
@@ -15,6 +16,8 @@ from homeassistant.util import Throttle
 
 import homeassistant.helpers.config_validation as cv
 
+from .enroute import EnrouteTracker, JourneyFetchError
+
 __version__ = '1.5.6'
 
 _LOGGER = logging.getLogger(__name__)
@@ -26,6 +29,9 @@ CONF_ROUTE_CODE = 'route_code'
 CONF_SHOW_FUTURE_DEPARTURES = 'show_future_departures'
 CONF_LINE_FILTER = 'line_filter'
 CONF_DATE_FORMAT = 'date_format'
+CONF_TRACK_ENROUTE = 'track_enroute'
+CONF_DESTINATION_TIMING_POINT_CODE = 'destination_timing_point_code'
+CONF_JOURNEY_DATA_OWNER = 'journey_data_owner'
 CONF_CREDITS = 'Data provided by v0.ovapi.nl'
 
 DEFAULT_NAME = 'Line info'
@@ -51,8 +57,12 @@ ATTR_DELAY = 'delay'
 ATTR_DEPARTURES = 'departures'
 ATTR_UPDATE_CYCLE = 'update_cycle'
 ATTR_CREDITS = 'credits'
+ATTR_DESTINATION_TIMING_POINT_CODE = 'destination_timing_point_code'
+ATTR_JOURNEYS = 'journeys'
 
 MIN_TIME_BETWEEN_UPDATES = timedelta(seconds=60)
+JOURNEY_TIMEOUT = 5
+OVAPI_TIMEZONE = 'Europe/Amsterdam'
 
 PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
     vol.Optional(CONF_NAME, default=DEFAULT_NAME): cv.string,
@@ -62,6 +72,9 @@ PLATFORM_SCHEMA = PLATFORM_SCHEMA.extend({
     vol.Optional(CONF_LINE_FILTER, default=CONF_LINE_FILTER): cv.string,
     vol.Optional(CONF_SHOW_FUTURE_DEPARTURES, default=DEFAULT_SHOW_FUTURE_DEPARTURES): cv.positive_int,
     vol.Optional(CONF_DATE_FORMAT, default=DEFAULT_DATE_FORMAT): cv.string,
+    vol.Optional(CONF_TRACK_ENROUTE, default=False): cv.boolean,
+    vol.Optional(CONF_DESTINATION_TIMING_POINT_CODE): cv.string,
+    vol.Optional(CONF_JOURNEY_DATA_OWNER): cv.string,
 })
 
 
@@ -90,6 +103,12 @@ def setup_platform(hass, config, add_entities, discovery_info=None):
             sensors.append(OvApiSensor(ov_api, (name + "_future_" + str(counter)), stop_code, timing_point_code,
                                        route_code, line_filter, counter))
 
+    destination_code = config.get(CONF_DESTINATION_TIMING_POINT_CODE)
+    if config.get(CONF_TRACK_ENROUTE) or destination_code is not None:
+        tracker = EnrouteTracker(fetch_journey, ovapi_now, destination_code, config.get(CONF_JOURNEY_DATA_OWNER))
+        sensors.append(OvApiEnrouteSensor(ov_api, name + "_enroute", stop_code, timing_point_code, route_code,
+                                          line_filter, tracker))
+
     add_entities(sensors, True)
 
 
@@ -97,6 +116,53 @@ def format_delay(delay, separator=""):
     """Format a delay in minutes as ' +5m' (late) or ' -1m' (early)."""
     sign = "+" if delay > 0 else "-"
     return " " + sign + separator + str(abs(delay)) + "m"
+
+
+def ovapi_now():
+    """The current time as OvApi writes it: Dutch local time, without tzinfo."""
+    try:
+        return datetime.now(ZoneInfo(OVAPI_TIMEZONE)).replace(tzinfo=None)
+    except ZoneInfoNotFoundError:
+        return datetime.now()
+
+
+def fetch_journey(journey_id):
+    """Return the response of /journey/<journey_id>, None when OvApi has no such journey."""
+    connection = http.client.HTTPConnection(_RESOURCE, timeout=JOURNEY_TIMEOUT)
+    try:
+        connection.request("GET", "/journey/" + journey_id,
+                           headers={'cache-control': "no-cache", 'accept': "application/json"})
+        response = connection.getresponse()
+        body = response.read().decode('utf-8')
+    except (http.client.HTTPException, OSError) as error:
+        raise JourneyFetchError(str(error)) from error
+    finally:
+        connection.close()
+
+    if response.status >= 500:
+        raise JourneyFetchError("HTTP " + str(response.status))
+    if response.status != 200:
+        return None
+    try:
+        return json.loads(body)
+    except ValueError:
+        return None
+
+
+def select_passes(result, stop_code, timing_point_code, route_code, line_filter):
+    """Return the passes of the configured stop and lines, None when the response is unusable."""
+    try:
+        data = json.loads(result)
+        if stop_code != CONF_STOP_CODE and stop_code is not None:
+            passes = data[stop_code][route_code]['Passes']
+        else:
+            passes = data[timing_point_code]['Passes']
+        if line_filter != ATTR_LINE_FILTER:
+            lines = line_filter.split(", ")
+            passes = {key: stop for key, stop in passes.items() if stop.get('LinePublicNumber') in lines}
+        return dict(passes)
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
 
 
 class OvApiSensor(Entity):
@@ -327,6 +393,62 @@ class OvApiSensor(Entity):
             self._icon = 'mdi:bus'
         if self._transport_type == "Metro":
             self._icon = 'mdi:subway-variant'
+
+
+class OvApiEnrouteSensor(Entity):
+    """The vehicles that have left the stop and are on their way to the destination."""
+
+    def __init__(self, ov_api, name, stop_code, timing_point_code, route_code, line_filter, tracker):
+        self._json_data = ov_api
+        self._name = name
+        self._stop_code = stop_code
+        self._timing_point_code = timing_point_code
+        self._route_code = route_code
+        self._line_filter = line_filter
+        self._tracker = tracker
+        self._destination_timing_point_code = tracker.destination_code
+        self._journeys = []
+
+    @property
+    def name(self):
+        return self._name
+
+    @property
+    def icon(self):
+        return 'mdi:bus-marker'
+
+    @property
+    def state(self):
+        """The number of vehicles en route."""
+        return len(self._journeys)
+
+    @property
+    def journeys(self):
+        return self._journeys
+
+    @property
+    def extra_state_attributes(self):
+        return {
+            ATTR_NAME: self._name,
+            ATTR_DESTINATION_TIMING_POINT_CODE: self._destination_timing_point_code,
+            ATTR_JOURNEYS: self._journeys,
+            ATTR_UPDATE_CYCLE: str(MIN_TIME_BETWEEN_UPDATES.seconds) + ' seconds',
+            ATTR_CREDITS: CONF_CREDITS
+        }
+
+    @Throttle(MIN_TIME_BETWEEN_UPDATES)
+    def update(self):
+        """Compare the stop with the previous update and follow the vehicles that left."""
+        try:
+            self._json_data.update()
+        except OSError:
+            # The stop could not be read: only refresh the journeys already en route.
+            passes = None
+        else:
+            passes = select_passes(self._json_data.result, self._stop_code, self._timing_point_code,
+                                   self._route_code, self._line_filter)
+        self._tracker.update(passes)
+        self._journeys = self._tracker.journeys
 
 
 class OvApiData:

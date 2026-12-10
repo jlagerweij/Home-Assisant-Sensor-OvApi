@@ -196,3 +196,70 @@ def test_journey_link_with_provider_override():
         "https://drgl.nl/journey/HERMES:E105:1035/20261208/",
         "https://drgl.nl/journey/HERMES:E105:1037/20261208/",
     ]
+
+
+def make_enroute(*journeys):
+    return SimpleNamespace(state=str(len(journeys)), attributes={"journeys": list(journeys)})
+
+
+def make_journey(**fields):
+    journey = {
+        "line_name": "Bus 108 - Apeldoorn Station",
+        "journey_number": 1535,
+        "line_planning_number": "E108",
+        "provider": "CXX",
+        "expected_arrival": "15:41",
+        "arrival_delay": 0,
+        "trip_stop_status": "DRIVING",
+    }
+    journey.update(fields)
+    return journey
+
+
+def test_en_route_rows_come_before_the_departures():
+    html = render(
+        {
+            "sensor.bus_105": make_state("15:34"),
+            "sensor.bus_105_enroute": make_enroute(make_journey()),
+        }
+    )
+
+    assert rows(html) == [
+        ("Bus 108 - Apeldoorn Station", "🚌 en route, arrives 15:41"),
+        ("Bus 105 - Arnhem CS", "🚌 15:34"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "fields, text",
+    [
+        ({"arrival_delay": 3}, "🚌 en route, arrives 15:41 +3m"),
+        ({"arrival_delay": -2}, "🚌 en route, arrives 15:41 -2m"),
+        ({"arrival_delay": None}, "🚌 en route, arrives 15:41"),
+        ({"expected_arrival": None, "arrival_delay": None}, "🚌 en route"),
+        ({"trip_stop_status": "CANCEL"}, "🚌 en route, arrives 15:41 ❗"),
+        ({"trip_stop_status": "OFFROUTE"}, "🚌 en route, arrives 15:41 offroute"),
+        ({"trip_stop_status": None}, "🚌 en route, arrives 15:41"),
+    ],
+)
+def test_en_route_row(fields, text):
+    html = render({"sensor.bus_105_enroute": make_enroute(make_journey(**fields))})
+
+    assert departures(html) == [text]
+
+
+def test_en_route_link_uses_the_owner_the_journey_was_found_under():
+    html = render({"sensor.bus_105_enroute": make_enroute(make_journey())})
+
+    assert links(html) == ["https://drgl.nl/journey/CXX:E108:1535/20261208/"]
+
+
+def test_no_en_route_rows_when_nothing_is_en_route():
+    html = render(
+        {
+            "sensor.bus_105": make_state("15:34"),
+            "sensor.bus_105_enroute": make_enroute(),
+        }
+    )
+
+    assert departures(html) == ["🚌 15:34"]

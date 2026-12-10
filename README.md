@@ -26,7 +26,7 @@ Home Assistant 2026.11 and newer ship HACS as the built-in Marketplace. On older
 
 <summary>Manual install</summary>
 
-- Create the following folder structure: /config/custom_components/ovapi and place these [3 files](./custom_components/ovapi) there.
+- Create the following folder structure: /config/custom_components/ovapi and place these [4 files](./custom_components/ovapi) there.
 - Add the configuration to configuration.yaml, see the parameter descriptions below and refer to the examples.
 
 ### Custom updater:
@@ -107,6 +107,9 @@ I've used the building JSON parser from Firefox, the search input is on the top 
 **Optional parameters:**
 - **show_future_departures:** *(int, max value is 50)* - The sensor always creates one sensor in Hass, this property can be configured with a value of 2-5. If this is configured, the component creates the configured number of sensors in HASS. These sensors contain future departments together with their delay if applicable.
 - **line_filter** *(int, comma separated)* - You might bump into the fact that there are multiple lines that use the same stop, with this property you can filter all passes with the line number that you want.
+- **track_enroute** *(true/false, default false)* - Creates an extra sensor, `<name>_enroute`, with the vehicles that have left the stop and are on their way to their destination. See 'Vehicles en route' below.
+- **destination_timing_point_code** *(int, e.g. 40374002)* - The stop at which a vehicle en route counts as arrived, for example the stop where you get off. Without it a vehicle is followed to the last stop of its journey. Setting this also turns on `track_enroute`.
+- **journey_data_owner** *(string, e.g. CXX)* - The owner code OvApi uses in the journey id of your line. Only needed when the en route sensor stays empty and the log says no journey was found.
 
 <details>
 
@@ -147,6 +150,48 @@ sensor:
     line_filter: 2, 6
     show_future_departures: 4
 ```
+
+</details>
+
+<details>
+
+<summary>Vehicles en route</summary>
+
+### Vehicles en route
+OvApi removes a vehicle from a stop as soon as it has departed. With `track_enroute: true` the vehicle is followed after that, until it reaches its destination:
+
+```yaml
+sensor:
+  - platform: ovapi
+    name: Bus_108
+    timing_point_code: 40360010
+    line_filter: 108
+    show_future_departures: 4
+    track_enroute: true
+    destination_timing_point_code: 40374002
+```
+
+This adds the sensor `sensor.bus_108_enroute`. Its state is the number of vehicles en route, its `journeys` attribute lists them, the one that arrives first on top:
+
+| Field | Example | Description |
+| --- | --- | --- |
+| `line_name` | Bus 108 - Apeldoorn Station | Same as the `line_name` of the departure sensors. |
+| `departed` | 20:37 | When the vehicle left the stop. |
+| `arrival_stop` | Hoenderloo, Centrum | The stop the vehicle is followed to. |
+| `expected_arrival` | 20:42 | When it is expected there. |
+| `arrival_delay` | 2 | Minutes late (or, when negative, early) at that stop. |
+| `next_stop` | Hoenderloo, Kronkelweg | The first stop the vehicle has not passed yet. |
+| `stops_remaining` | 3 | Stops to go, the arrival stop included. |
+| `trip_stop_status` | DRIVING | Status OvApi reports for the next stop. |
+| `provider`, `journey_id` | CXX, CXX_20261209_E108_1557_0 | The owner code and id under which OvApi serves the journey. |
+
+A vehicle leaves the list when it arrives at, or has passed, the arrival stop. If OvApi never reports the arrival, it is removed 15 minutes after the expected arrival.
+
+Good to know:
+- The journey of a vehicle is not always published under the owner code its stop uses: a bus listed as `NL_20261209_E108_1557_0` at the stop is found at `/journey/CXX_20261209_E108_1557_0`. The sensor tries the common owner codes and remembers which one works for a line. If none works, a warning is logged and you can set `journey_data_owner`.
+- Following costs one extra request per minute for every vehicle en route.
+- The list is kept in memory: after a restart of Home Assistant, vehicles that were en route at that moment are no longer shown.
+- The [departure table template](#departure-table-template) shows the vehicles en route above the upcoming departures.
 
 </details>
 
@@ -219,6 +264,8 @@ content: |-
   {% from 'ovapi.jinja' import journey_card %}
   {{ journey_card('tram_6') }}
 ```
+
+When the sensor has `track_enroute` turned on, the vehicles en route are listed first, as 'en route, arrives 20:42 +2m'.
 
 The journey link uses the `provider` attribute of the sensor. To use a different provider code in the link, pass it as second argument: `{{ journey_card('tram_6', 'HTM') }}`.
 

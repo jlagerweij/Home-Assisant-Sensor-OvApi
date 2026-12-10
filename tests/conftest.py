@@ -61,4 +61,20 @@ def make_sensor(payload, timing_point_code, sensor_number=0):
 @pytest.fixture
 def tpc_40360010():
     """Response of /tpc/40360010 saved on 2026-12-08, with early, late and on-time buses."""
-    return json.loads((FIXTURES / "tpc_40360010.json").read_text())
+    return json.loads((FIXTURES / "tpc_40360010_20261208.json").read_text())
+
+
+@pytest.fixture
+def tpc_40360010_before_departure():
+    """Response of /tpc/40360010 saved on 2026-12-09 at 19:49, with journey 1557 of line 108 still to come."""
+    return json.loads((FIXTURES / "tpc_40360010_20261209.json").read_text())
+
+
+@pytest.fixture
+def journey_1557():
+    """Response of /journey/CXX_20261209_E108_1557_0, saved together with `tpc_40360010_before_departure`.
+
+    The stop lists this journey as NL_20261209_E108_1557_0. Saved before the bus
+    set off: all 22 stops are there and none has been passed yet.
+    """
+    return json.loads((FIXTURES / "journey_CXX_20261209_E108_1557_0.json").read_text())
