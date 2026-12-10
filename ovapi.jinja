@@ -1,0 +1,68 @@
+{% macro journey_row(sensor, provider_override = None) -%}
+  {%- if sensor and sensor.state != 'unknown' -%}
+    {%- set attrs = sensor.attributes -%}
+    {%- set provider = provider_override if provider_override is not none else attrs['provider'] -%}
+    {%- set delay = attrs['delay'] | int(0) -%}
+    {%- set delay_text = ("+" if delay > 0 else "-") ~ (delay | abs) ~ "m" if delay != 0 and ' ' not in sensor.state else "" -%}
+    {%- set status = (attrs.get('trip_stop_status', '')) | lower -%}
+    {%- if status in ['', 'driving', 'planned'] -%}
+      {%- set status_marker = '' -%}
+    {%- elif status == 'cancel' -%}
+      {%- set status_marker = ' ❗' -%}
+    {%- elif status == 'unknown' -%}
+      {%- set status_marker = ' ❓' -%}
+    {%- else -%}
+      {%- set status_marker = ' ' ~ status -%}
+    {%- endif -%}
+    <tr>
+      <td>{{ attrs.line_name }}</td>
+      <td>
+        <a href="https://drgl.nl/journey/{{ provider }}:{{ attrs['line_planning_number'] }}:{{ attrs['journey_number'] }}/{{ now() | as_timestamp | timestamp_custom('%Y%m%d') }}/">🚌</a>
+        {{ sensor.state }} {{ delay_text }}{{ status_marker }}
+      </td>
+    </tr>
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro enroute_rows(sensor, provider_override = None) -%}
+  {%- if sensor and sensor.state not in ['unknown', 'unavailable'] -%}
+    {%- for journey in sensor.attributes.get('journeys') or [] -%}
+      {%- set provider = provider_override if provider_override is not none else journey.get('provider') -%}
+      {%- set delay = journey.get('arrival_delay') | int(0) -%}
+      {%- set delay_text = " " ~ ("+" if delay > 0 else "-") ~ (delay | abs) ~ "m" if delay != 0 else "" -%}
+      {%- set status = (journey.get('trip_stop_status') or '') | lower -%}
+      {%- if status == 'cancel' -%}
+        {%- set status_marker = ' ❗' -%}
+      {%- elif status == 'offroute' -%}
+        {%- set status_marker = ' offroute' -%}
+      {%- else -%}
+        {%- set status_marker = '' -%}
+      {%- endif -%}
+      <tr>
+        <td>{{ journey.get('line_name') }}</td>
+        <td>
+          <a href="https://drgl.nl/journey/{{ provider }}:{{ journey.get('line_planning_number') }}:{{ journey.get('journey_number') }}/{{ now() | as_timestamp | timestamp_custom('%Y%m%d') }}/">🚌</a>
+          {% if journey.get('expected_arrival') -%}
+            en route, arrives {{ journey.get('expected_arrival') }}{{ delay_text }}{{ status_marker }}
+          {%- else -%}
+            en route{{ status_marker }}
+          {%- endif %}
+        </td>
+      </tr>
+    {%- endfor -%}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro journey_card(sensor_base, provider_override = None) -%}
+  <table width="100%">
+    <tr>
+      <th>Line</th>
+      <th>Departure</th>
+    </tr>
+    {{ enroute_rows(states['sensor.' ~ sensor_base ~ '_enroute'], provider_override) }}
+    {{ journey_row(states['sensor.' ~ sensor_base], provider_override) }}
+    {%- for i in range(1, 6) -%}
+      {{ journey_row(states['sensor.' ~ sensor_base ~ '_future_' ~ i], provider_override) }}
+    {%- endfor -%}
+  </table>
+{%- endmacro %}
