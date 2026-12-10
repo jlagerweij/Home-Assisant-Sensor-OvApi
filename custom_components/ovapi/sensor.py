@@ -18,7 +18,7 @@ import homeassistant.helpers.config_validation as cv
 
 from .enroute import EnrouteTracker, JourneyFetchError
 
-__version__ = '1.5.6'
+__version__ = '1.5.7'
 
 _LOGGER = logging.getLogger(__name__)
 _RESOURCE = 'v0.ovapi.nl'
